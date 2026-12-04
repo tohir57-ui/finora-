@@ -36,22 +36,44 @@ el('budget').onsubmit=e=>{e.preventDefault();state.limit=Number(e.target.element
 el('goal').onsubmit=e=>{e.preventDefault();for(const [k,v] of new FormData(e.target))state.goal[k]=Number(v);save()};
 render();
 
+el('month').value=today.slice(0,7);
 function drawOverview(){
- const expenses=state.records.filter(r=>r.kind==='Xarajat');
- const total=expenses.reduce((sum,r)=>sum+r.amount,0);
- const income=state.records.filter(r=>r.kind==='Daromad').reduce((s,r)=>s+r.amount,0);
- el('net').textContent=money(income-total);el('inc').textContent=money(income);el('out').textContent=money(total);
+ const month=el('month').value || today.slice(0,7);
+ const rows=state.records.filter(r=>r.date.startsWith(month));
+ const total=(records,kind)=>records.filter(r=>r.kind===kind).reduce((sum,r)=>sum+r.amount,0);
+ const income=total(rows,'Daromad'),expense=total(rows,'Xarajat');
+ el('net').textContent=money(total(state.records,'Daromad')-total(state.records,'Xarajat'));
+ el('inc').textContent=money(income);el('out').textContent=money(expense);el('surplus').textContent=money(income-expense);
  const categories=new Map();
- expenses.forEach(r=>categories.set(r.category,(categories.get(r.category)||0)+r.amount));
- let offset=0;
- const colors=['#10b981','#5baaff','#bd9afe','#e9b672'];
- const stops=Array.from(categories,([name,value],i)=>{const start=offset;offset+=100*value/total;return colors[i%4]+' '+start+'% '+offset+'%'});
- el('ring').style.background=total?'conic-gradient('+stops.join(',')+')':'#64748b';
- el('legend').textContent=Array.from(categories,([name,value])=>name+' '+Math.round(value/total*100)+'%').join(' · ');
- const days=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);const date=localDate(d);return {date,value:state.records.filter(r=>r.date===date).reduce((s,r)=>s+(r.kind==='Daromad'?1:-1)*r.amount,0)}});
- const max=Math.max(1,...days.map(d=>Math.abs(d.value)));
- el('flow').replaceChildren(...days.map(d=>{const b=document.createElement('button');b.style.height=Math.max(3,90*Math.abs(d.value)/max)+'%';b.style.background=d.value<0?'#ec987d':'#10b981';b.title=d.date+' · '+money(d.value);b.setAttribute('aria-label',b.title);b.onclick=()=>el('flow').previousElementSibling.textContent=b.title;return b}));
+ rows.filter(r=>r.kind==='Xarajat').forEach(r=>categories.set(r.category,(categories.get(r.category)||0)+r.amount));
+ const colors=['#08dc91','#68adfa','#a077f4','#ffcc45','#8199a7'];
+ let offset=0;const stops=[];el('legend').replaceChildren();
+ for(const [name,value] of categories){
+  const color=colors[stops.length%colors.length],percent=value/expense*100;
+  stops.push(color+' '+offset+'% '+(offset+percent)+'%');offset+=percent;
+  const item=document.createElement('p');item.style.borderColor=color;item.textContent=name+'　'+Math.round(percent)+'%';el('legend').append(item);
+ }
+ el('ring').style.background=stops.length?'conic-gradient('+stops.join(',')+')':'var(--border)';
+ el('ringTotal').textContent=money(expense);
+ const [year,m]=month.split('-').map(Number);
+ const series=Array.from({length:6},(_,i)=>{
+  const date=new Date(year,m-6+i,1),key=localDate(date).slice(0,7);
+  const records=state.records.filter(r=>r.date.startsWith(key));
+  return {label:['Yan','Fev','Mar','Apr','May','Iyn','Iyl','Avg','Sen','Okt','Noy','Dek'][date.getMonth()],inc:total(records,'Daromad'),out:total(records,'Xarajat')};
+ });
+ const max=Math.max(1,...series.flatMap(r=>[r.inc,r.out]));
+ const x=i=>52+73*i,y=value=>133-110*value/max;
+ const lines=['inc','out'].map((kind,j)=>{
+  const pts=series.map((r,i)=>x(i)+','+y(r[kind])).join(' ');
+  return (!j?'<polygon points="52,133 '+pts+' 417,133" fill="url(#area)"/>':'')+'<polyline points="'+pts+'" fill="none" stroke="'+(j?'#869aa4':'#10dc92')+'" stroke-width="3"/>'+series.map((r,i)=>'<circle cx="'+x(i)+'" cy="'+y(r[kind])+'" r="4" fill="'+(j?'#869aa4':'#10dc92')+'"><title>'+r.label+' · '+money(r[kind])+'</title></circle>').join('');
+ }).join('');
+ el('flow').innerHTML='<svg viewBox="0 0 438 157" role="img" aria-label="Olti oylik daromad va xarajat"><defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="#09cd83" stop-opacity=".38"/><stop offset="1" stop-color="#09cd83" stop-opacity=".03"/></linearGradient></defs>'+[0,.25,.5,.75,1].map(f=>'<path d="M48 '+y(max*f)+'h375" stroke="var(--border)"/><text x="1" y="'+y(max*f)+'">'+Intl.NumberFormat('en',{notation:'compact'}).format(max*f)+'</text>').join('')+lines+series.map((r,i)=>'<text x="'+(x(i)-9)+'" y="153">'+r.label+'</text>').join('')+'</svg>';
+ el('goalbar').value=100*state.goal.saved/state.goal.target;
+ el('goalinfo').textContent=money(state.goal.saved)+' / '+money(state.goal.target);
+ el('weekly').replaceChildren();
+ for(let i=6;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const date=localDate(d),records=state.records.filter(r=>r.date===date);const row=document.createElement('p');row.textContent=date+'　'+money(total(records,'Daromad')-total(records,'Xarajat'));el('weekly').append(row);}
 }
+el('month').oninput=drawOverview;
 document.addEventListener('submit',drawOverview);
 drawOverview();
 document.body.classList.toggle('light',localStorage.finoraTheme==='light');
@@ -84,3 +106,30 @@ el('ask').addEventListener('submit',event=>{
  question.value='';
  showMessages();
 });
+
+const links=[...document.querySelectorAll('nav a')];
+const aliases={overview:'dashboard',entry:'transactions',budget:'smart-budget',goal:'goals',assistant:'ai-assistant',academy:'finance-academy',sim:'simulator',hub:'economic-hub'};
+function route(){
+ const hash=location.hash.slice(1);
+ const current=links.find(a=>a.hash==='#'+(aliases[hash]||hash))||links[0];
+ document.querySelectorAll('main>section').forEach(section=>section.hidden='#'+section.id!==current.hash);
+ links.forEach(a=>a.classList.toggle('active',a===current));
+ document.body.classList.remove('menu-open');el('matches').replaceChildren();el('search').value='';
+ document.title='Finora AI · '+current.textContent;window.scrollTo(0,0);
+}
+onhashchange=route;route();
+el('menu').onclick=()=>document.body.classList.toggle('menu-open');
+links.forEach(a=>a.addEventListener('click',()=>document.body.classList.remove('menu-open')));
+el('search').oninput=e=>{
+ const q=e.target.value.trim().toLowerCase();
+ el('matches').replaceChildren(...(q?links.filter(a=>a.textContent.toLowerCase().includes(q)).map(a=>a.cloneNode(true)):[]));
+};
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();el('search').focus()}if(e.key==='Escape'){el('search').value='';el('matches').replaceChildren();document.body.classList.remove('menu-open')}});
+function askFromDashboard(question){location.hash='ai-assistant';el('ask').elements.question.value=question;el('ask').requestSubmit()}
+el('quick').onsubmit=e=>{e.preventDefault();askFromDashboard(e.target.elements.question.value);e.target.reset()};
+document.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>askFromDashboard(b.textContent));
+el('notifications').onclick=()=>{
+ const notice=el('notice');
+ notice.querySelector('p').textContent=el('summary').textContent+' · Qoldiq '+el('left').textContent;
+ notice.showModal();
+};
