@@ -35,3 +35,52 @@ form.onsubmit=e=>{e.preventDefault();const record=Object.fromEntries(new FormDat
 el('budget').onsubmit=e=>{e.preventDefault();state.limit=Number(e.target.elements.limit.value);save()};
 el('goal').onsubmit=e=>{e.preventDefault();for(const [k,v] of new FormData(e.target))state.goal[k]=Number(v);save()};
 render();
+
+function drawOverview(){
+ const expenses=state.records.filter(r=>r.kind==='Xarajat');
+ const total=expenses.reduce((sum,r)=>sum+r.amount,0);
+ const income=state.records.filter(r=>r.kind==='Daromad').reduce((s,r)=>s+r.amount,0);
+ el('net').textContent=money(income-total);el('inc').textContent=money(income);el('out').textContent=money(total);
+ const categories=new Map();
+ expenses.forEach(r=>categories.set(r.category,(categories.get(r.category)||0)+r.amount));
+ let offset=0;
+ const colors=['#10b981','#5baaff','#bd9afe','#e9b672'];
+ const stops=Array.from(categories,([name,value],i)=>{const start=offset;offset+=100*value/total;return colors[i%4]+' '+start+'% '+offset+'%'});
+ el('ring').style.background=total?'conic-gradient('+stops.join(',')+')':'#64748b';
+ el('legend').textContent=Array.from(categories,([name,value])=>name+' '+Math.round(value/total*100)+'%').join(' · ');
+ const days=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);const date=localDate(d);return {date,value:state.records.filter(r=>r.date===date).reduce((s,r)=>s+(r.kind==='Daromad'?1:-1)*r.amount,0)}});
+ const max=Math.max(1,...days.map(d=>Math.abs(d.value)));
+ el('flow').replaceChildren(...days.map(d=>{const b=document.createElement('button');b.style.height=Math.max(3,90*Math.abs(d.value)/max)+'%';b.style.background=d.value<0?'#ec987d':'#10b981';b.title=d.date+' · '+money(d.value);b.setAttribute('aria-label',b.title);b.onclick=()=>el('flow').previousElementSibling.textContent=b.title;return b}));
+}
+document.addEventListener('submit',drawOverview);
+drawOverview();
+document.body.classList.toggle('light',localStorage.finoraTheme==='light');
+el('theme').onclick=()=>{localStorage.finoraTheme=document.body.classList.toggle('light')?'light':'dark'};
+el('ask').onsubmit=e=>{e.preventDefault();const q=e.target.elements.question.value.toLowerCase();el('reply').textContent=/inflyatsiya/.test(q)?'Inflyatsiya — narxlar umumiy darajasining o‘sishi.':/qoldiq|budjet|qol/.test(q)?el('explain').textContent:/balans/.test(q)?el('balance').textContent:'Budjet qoldig‘i, balans yoki inflyatsiya haqida so‘rashingiz mumkin.'};
+el('rate').oninput=()=>el('projection').textContent=el('rate').value+'% bilan 3 yildan keyin '+money(Math.round(1000000*(1+el('rate').value/100)**3));
+el('rate').oninput();
+
+const chatKey='finora-chat-v1';
+const conversation=el('conversation');
+const messages=JSON.parse(localStorage.getItem(chatKey)||'[]');
+function showMessages(){
+ conversation.replaceChildren();
+ for(const message of messages){
+  for(const [className,text] of [['bubble mine',message.question],['bubble',message.answer]]){
+   const bubble=document.createElement('p');
+   bubble.className=className;
+   bubble.textContent=text;
+   conversation.append(bubble);
+  }
+ }
+ conversation.scrollTop=conversation.scrollHeight;
+}
+showMessages();
+el('ask').addEventListener('submit',event=>{
+ const question=event.target.elements.question;
+ messages.push({question:question.value,answer:el('reply').textContent});
+ localStorage.setItem(chatKey,JSON.stringify(messages));
+ el('reply').textContent='';
+ question.value='';
+ showMessages();
+});
